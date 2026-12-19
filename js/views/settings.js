@@ -5,7 +5,7 @@ import * as AI from '../ai.js';
 import * as L from '../logic.js';
 import { toast } from '../ui.js';
 
-export const APP_VERSION = '1.0.0';
+export const APP_VERSION = '1.1.0';
 let models = [];
 
 function syncLine() {
