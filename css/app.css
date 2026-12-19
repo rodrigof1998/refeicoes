@@ -100,10 +100,16 @@ button.row { width: 100%; border-left: 0; border-right: 0; border-bottom: 0; bac
 input, select, textarea { font: inherit; font-size: 16px; width: 100%; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--card); color: var(--text); }
 textarea { resize: vertical; }
 input[type=checkbox] { width: 22px; height: 22px; flex: none; accent-color: var(--accent); margin: 0; }
-input[type=date] { min-height: 44px; }
-.field { display: block; margin: 10px 0; }
+/* No Safari do iPhone o campo de data tem largura/altura próprias e não encolhe: forçar a caber na coluna */
+input[type=date] { -webkit-appearance: none; appearance: none; display: block; min-width: 0; max-width: 100%; height: 44px; line-height: 22px; text-align: left; }
+input[type=date]::-webkit-date-and-time-value { text-align: left; margin: 0; }
+select { height: 44px; }
+.field { display: block; margin: 10px 0; min-width: 0; }
 .field > span { display: block; font-size: 13px; color: var(--muted); margin-bottom: 4px; }
-.grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.grid2 { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; }
+.grid2 > * { min-width: 0; }
+.cook-row .qty-in { width: 84px; flex: none; text-align: right; padding: 8px 10px; }
+.cook-row .unit { width: 46px; flex: none; color: var(--muted); }
 .grid2 .field { margin: 6px 0; }
 .toggle { display: flex; gap: 10px; align-items: flex-start; margin: 12px 0; cursor: pointer; }
 .search { margin: 8px 0; background: var(--card); }
