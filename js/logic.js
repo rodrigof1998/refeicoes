@@ -72,18 +72,28 @@ export function planFactor(p) {
   return (totalServings(p) || r.servings || 1) / (r.servings || 1);
 }
 
-export function addPlan({ date, meal, recipeId, text, servings, leftovers, note }) {
+export function addPlan({ date, meal, recipeId, text, servings, leftovers, leftoverServings, note }) {
   return store.batch(() => {
     const p = store.put('plan', { date, meal, recipeId: recipeId || null, text: text || '', servings: Number(servings) || store.settings.servings || 2, cooked: false, note: note || '' });
-    if (leftovers) addLeftover(p);
+    if (leftovers) addLeftover(p, leftoverServings);
     return p;
   });
 }
-export function addLeftover(p) {
+export function addLeftover(p, servings) {
   return store.put('plan', {
     date: addDays(p.date, 1), meal: 'almoco', recipeId: p.recipeId || null, text: p.text || '',
-    servings: Number(p.servings) || store.settings.servings || 2, leftoverOf: p.id, cooked: false,
+    servings: Number(servings) || Number(p.servings) || store.settings.servings || 2, leftoverOf: p.id, cooked: false,
   });
+}
+// Define as doses de sobras de uma refeição (0 = sem sobras)
+export function setLeftovers(p, n) {
+  n = Number(n) || 0;
+  const kids = leftoverChildren(p);
+  if (n > 0) {
+    if (kids.length) store.put('plan', { ...kids[0], servings: n, date: addDays(p.date, 1) });
+    else addLeftover(p, n);
+    kids.slice(1).forEach((k) => store.remove('plan', k.id));
+  } else kids.forEach((k) => store.remove('plan', k.id));
 }
 export function removePlan(p) {
   store.batch(() => {
@@ -275,34 +285,47 @@ export function addMissingToShopping(r, factor = 1) {
 }
 
 // ---------- Cozinhar: descontar do stock ----------
-export function cookPreview(p) {
+const round3 = (n) => Math.round(n * 1000) / 1000;
+
+// O que sai do stock ao cozinhar: [{item, used}] com "used" na unidade do produto.
+// "factor" = (pessoas + doses de sobras) / pessoas da receita.
+export function cookPreview(p, factor = planFactor(p)) {
   const r = store.get('recipes', p.recipeId);
   if (!r) return [];
-  const f = planFactor(p);
-  const out = [];
+  const used = new Map();
   for (const ing of r.ingredients || []) {
     if (ing.qty == null) continue;
-    let need = toBase(ing.qty * f, ing.unit);
+    let need = toBase(ing.qty * factor, ing.unit).qty;
+    const needUnit = toBase(1, ing.unit).unit;
     for (const it of stockMatches(ing.name, ing.itemId).filter((i) => (Number(i.qty) || 0) > 0)) {
-      if (need.qty <= 1e-9) break;
+      if (need <= 1e-9) break;
       const ub = toBase(1, it.unit);
-      if (ub.unit !== need.unit) continue;
-      const prev = out.find((o) => o.item.id === it.id);
-      const availBase = (prev ? prev.newQty : Number(it.qty)) * ub.qty;
-      if (availBase <= 1e-9) continue;
-      const use = Math.min(availBase, need.qty);
-      const newQty = Math.max(0, Math.round(((availBase - use) / ub.qty) * 1000) / 1000);
-      if (prev) prev.newQty = newQty;
-      else out.push({ item: it, ing, newQty });
-      need = { ...need, qty: need.qty - use };
+      if (ub.unit !== needUnit) continue;
+      const prev = used.get(it.id)?.used || 0;
+      const remainingBase = (Number(it.qty) - prev) * ub.qty;
+      if (remainingBase <= 1e-9) continue;
+      const use = Math.min(remainingBase, need);
+      used.set(it.id, { item: it, used: round3(prev + use / ub.qty) });
+      need -= use;
     }
   }
-  return out;
+  // Produtos contados à unidade (cebolas, latas, ovos…): arredondar à meia unidade
+  for (const row of used.values()) {
+    if (toBase(1, row.item.unit).unit === 'g' || toBase(1, row.item.unit).unit === 'ml') continue;
+    row.used = Math.min(Number(row.item.qty) || 0, Math.max(0.5, Math.round(row.used * 2) / 2));
+  }
+  return [...used.values()];
 }
-export function applyCook(p, deductions) {
+
+// Marca como cozinhado: desconta o stock e acerta pessoas e doses de sobras reais
+export function applyCook(p, rows, { servings, leftovers } = {}) {
   store.batch(() => {
-    for (const d of deductions) store.put('items', { ...store.get('items', d.item.id), qty: d.newQty });
-    store.put('plan', { ...p, cooked: true });
+    for (const d of rows) {
+      const it = store.get('items', d.item.id);
+      if (it) store.put('items', { ...it, qty: Math.max(0, round3((Number(it.qty) || 0) - (Number(d.used) || 0))) });
+    }
+    const np = store.put('plan', { ...p, servings: Number(servings) || p.servings, cooked: true });
+    if (leftovers != null && !p.leftoverOf) setLeftovers(np, leftovers);
   });
 }
 

@@ -58,6 +58,11 @@ function nextFreeSlot() {
   return { date: addDays(t, 1), meal: 'jantar' };
 }
 
+function toggleLeftoverField(root, on) {
+  const f = root.querySelector('[data-leftover-field]');
+  if (f) f.hidden = !on;
+}
+
 // ---------- Planear uma refeição ----------
 export function openAddPlanSheet(date, meal, recipeId = null) {
   if (!date) ({ date, meal } = nextFreeSlot());
@@ -112,6 +117,7 @@ export function openAddPlanSheet(date, meal, recipeId = null) {
       </div>
       <label class="field"><span>Pessoas</span><input type="number" name="servings" min="1" step="1" value="${servings}" inputmode="numeric"></label>
       <label class="toggle"><input type="checkbox" name="leftovers"> <span>🍱 Fazer a mais para o <b>almoço do dia seguinte</b> (sobras)${tomorrowLunch.length ? `<br><small class="muted">Já tem: ${tomorrowLunch.map((p) => esc(L.planName(p))).join(', ')}</small>` : ''}</span></label>
+      <label class="field" data-leftover-field hidden><span>Doses de sobras</span><input type="number" name="leftoverServings" min="1" step="1" value="${servings}" inputmode="numeric"></label>
       <label class="field"><span>Nota (opcional)</span><input name="note" placeholder="Ex.: tirar o peixe do congelador"></label>
       <button class="btn block">Adicionar ao plano</button>
       <button type="button" class="btn ghost block" data-act="back">Escolher outra</button>
@@ -132,14 +138,15 @@ export function openAddPlanSheet(date, meal, recipeId = null) {
     onInput(el, s) {
       if (el.id === 'pq') { st.q = el.value; s.body.querySelector('#plist').innerHTML = recipeList(); }
     },
-    onChange(el) {
+    onChange(el, s) {
       if (el.name === 'meal' || el.name === 'date') { st[el.name] = el.value; }
+      if (el.name === 'leftovers') toggleLeftoverField(s.body, el.checked);
     },
     onSubmit(form, s) {
       const v = fd(form);
       if (form.dataset.form === 'text') { st.text = v.text.trim(); s.refresh(); return; }
-      L.addPlan({ date: v.date, meal: v.meal, recipeId: st.recipeId, text: st.text || '', servings: v.servings, leftovers: !!v.leftovers, note: v.note });
-      toast(v.leftovers ? 'Adicionado (+ sobras para o almoço seguinte)' : 'Adicionado ao plano');
+      L.addPlan({ date: v.date, meal: v.meal, recipeId: st.recipeId, text: st.text || '', servings: v.servings, leftovers: !!v.leftovers, leftoverServings: v.leftoverServings, note: v.note });
+      toast(v.leftovers ? `Adicionado (+ ${v.leftoverServings} doses de sobras para o almoço seguinte)` : 'Adicionado ao plano');
       s.close();
     },
   });
@@ -160,27 +167,35 @@ export function openEntrySheet(id) {
       const parent = p.leftoverOf && store.get('plan', p.leftoverOf);
       const kids = L.leftoverChildren(p);
       const notes = L.prepNotes(p);
-      const av = r ? L.recipeAvailability(r, L.planFactor(p)) : null;
+      // As sobras já foram contadas (compras e stock) no jantar original
+      const av = r && !parent && !p.cooked ? L.recipeAvailability(r, L.planFactor(p)) : null;
       const missing = av ? [...av.missing, ...av.low] : [];
+      const leftoverDoses = kids.reduce((n, k) => n + (Number(k.servings) || 0), 0);
       return `<h3 class="center">${esc(L.planName(p))}</h3>
-        ${parent ? `<div class="note">🍱 Sobras do jantar de ${relDay(parent.date).toLowerCase()} (${fmtDate(parent.date)}).</div>` : ''}
+        ${parent ? `<div class="note">🍱 Sobras do jantar de ${relDay(parent.date).toLowerCase()} (${fmtDate(parent.date)}). Os ingredientes já contam nessa refeição.</div>` : ''}
         ${notes.length ? `<label class="toggle note"><input type="checkbox" data-act="prep" ${p.prepDone ? 'checked' : ''}><span>⏰ Na véspera: ${notes.map(esc).join(' · ')}</span></label>` : ''}
-        ${!p.cooked && missing.length ? `<div class="card tight"><div class="small">Em falta: ${missing.map((i) => esc(i.name)).join(', ')}</div><button type="button" class="btn small secondary" data-act="missing">Adicionar à lista de compras</button></div>` : ''}
+        ${missing.length ? `<div class="card tight"><div class="small">Em falta: ${missing.map((i) => esc(i.name)).join(', ')}</div><button type="button" class="btn small secondary" data-act="missing">Adicionar à lista de compras</button></div>` : ''}
         <form data-form="entry">
           <div class="grid2">
             <label class="field"><span>Dia</span><input type="date" name="date" value="${p.date}"></label>
             <label class="field"><span>Refeição</span><select name="meal">${options(Object.entries(MEALS), p.meal)}</select></label>
           </div>
-          <label class="field"><span>Pessoas${kids.length ? ' (sem contar as sobras)' : ''}</span><input type="number" name="servings" min="1" value="${p.servings || 2}"></label>
-          ${!p.leftoverOf ? `<label class="toggle"><input type="checkbox" name="leftovers" ${kids.length ? 'checked' : ''}><span>🍱 Fazer a mais para o almoço do dia seguinte</span></label>` : ''}
-          ${!p.leftoverOf ? `<label class="field"><span>Nota de preparação</span><input name="note" value="${esc(p.note || '')}" placeholder="Ex.: descongelar o peixe"></label>` : ''}
+          <label class="field"><span>${parent ? 'Doses de sobras' : 'Pessoas a comer'}</span><input type="number" name="servings" min="1" value="${p.servings || 2}" inputmode="numeric"></label>
+          ${!parent ? `<label class="toggle"><input type="checkbox" name="leftovers" ${kids.length ? 'checked' : ''}><span>🍱 Fazer a mais para o almoço do dia seguinte</span></label>
+            <label class="field" data-leftover-field ${kids.length ? '' : 'hidden'}><span>Doses de sobras</span><input type="number" name="leftoverServings" min="1" value="${leftoverDoses || p.servings || 2}" inputmode="numeric"></label>
+            <label class="field"><span>Nota de preparação</span><input name="note" value="${esc(p.note || '')}" placeholder="Ex.: descongelar o peixe"></label>` : ''}
           <button class="btn block">Guardar alterações</button>
         </form>
         <div class="btn-row">
           ${r ? `<button type="button" class="btn secondary" data-act="view">Ver receita</button>` : ''}
-          ${!p.cooked ? `<button type="button" class="btn secondary" data-act="cook">Cozinhado ✓</button>` : `<button type="button" class="btn secondary" data-act="uncook">Desmarcar feito</button>`}
+          ${p.cooked ? `<button type="button" class="btn secondary" data-act="uncook">Desmarcar ${parent ? 'comido' : 'feito'}</button>`
+            : parent ? `<button type="button" class="btn secondary" data-act="eaten">Comido ✓</button>`
+            : `<button type="button" class="btn secondary" data-act="cook">Cozinhado ✓</button>`}
         </div>
         <button type="button" class="btn danger block" data-act="del">Remover do plano</button>`;
+    },
+    onChange(el, s) {
+      if (el.name === 'leftovers') toggleLeftoverField(s.body, el.checked);
     },
     onClick(act, el, e, s) {
       const p = store.get('plan', id);
@@ -189,6 +204,7 @@ export function openEntrySheet(id) {
       else if (act === 'view') openRecipeSheet(p.recipeId);
       else if (act === 'missing') { const n = L.addMissingToShopping(store.get('recipes', p.recipeId), L.planFactor(p)); toast(`${n} itens na lista de compras`); }
       else if (act === 'cook') openCookSheet(p, () => s.refresh());
+      else if (act === 'eaten') { store.put('plan', { ...p, cooked: true }); toast('Sobras marcadas como comidas'); s.refresh(); }
       else if (act === 'uncook') { store.put('plan', { ...p, cooked: false }); s.refresh(); }
       else if (act === 'del') {
         if (confirm('Remover esta refeição do plano?' + (L.leftoverChildren(p).length ? ' As sobras planeadas também serão removidas.' : ''))) { L.removePlan(p); s.close(); }
@@ -198,14 +214,8 @@ export function openEntrySheet(id) {
       const p = store.get('plan', id);
       const v = fd(form);
       store.batch(() => {
-        const moved = v.date !== p.date;
         const np = store.put('plan', { ...p, date: v.date, meal: v.meal, servings: Number(v.servings) || p.servings, note: v.note ?? p.note });
-        if (!p.leftoverOf) {
-          const kids = L.leftoverChildren(p);
-          if (v.leftovers && !kids.length) L.addLeftover(np);
-          if (!v.leftovers) kids.forEach((k) => store.remove('plan', k.id));
-          if (v.leftovers && moved) kids.forEach((k) => store.put('plan', { ...k, date: addDays(v.date, 1) }));
-        }
+        if (!p.leftoverOf) L.setLeftovers(np, v.leftovers ? Number(v.leftoverServings) || np.servings : 0);
       });
       toast('Guardado');
       s.close();
@@ -215,19 +225,51 @@ export function openEntrySheet(id) {
 
 // ---------- Cozinhado: descontar stock ----------
 export function openCookSheet(p, done) {
-  const rows = L.cookPreview(p);
+  const r = store.get('recipes', p.recipeId);
+  const st = {
+    servings: Number(p.servings) || store.settings.servings || 2,
+    leftovers: L.leftoverChildren(p).reduce((n, k) => n + (Number(k.servings) || 0), 0),
+    rows: [],
+    off: new Set(),
+  };
+  const calc = () => {
+    st.rows = r ? L.cookPreview(p, (st.servings + st.leftovers) / (r.servings || 1)) : [];
+    st.off.clear();
+  };
+  calc();
   openSheet({
     title: 'Marcar como cozinhado',
-    body: () => `<p>${esc(L.planName(p))}</p>
-      ${rows.length ? `<p class="small muted">Descontar do stock (desmarca o que não usaste):</p>
-      <div class="list">${rows.map((r, i) => `<label class="row"><input type="checkbox" name="d${i}" checked>
-        <span class="grow">${esc(r.item.name)}</span><span class="muted small">${fmtQty(r.item.qty, r.item.unit)} → <b>${fmtQty(r.newQty, r.item.unit)}</b></span></label>`).join('')}</div>`
-        : '<p class="small muted">Nenhum ingrediente desta receita está registado no stock.</p>'}
+    body: () => `<h3 class="center">${esc(L.planName(p))}</h3>
+      <div class="grid2">
+        <label class="field"><span>Pessoas que comeram</span><input type="number" name="servings" min="1" step="1" value="${st.servings}" inputmode="numeric"></label>
+        <label class="field"><span>Doses de sobras feitas</span><input type="number" name="leftovers" min="0" step="1" value="${st.leftovers}" inputmode="numeric"></label>
+      </div>
+      ${r ? `<p class="small muted">Receita para ${r.servings || '?'} pessoas, ajustada a ${st.servings + st.leftovers} doses.${st.leftovers ? ' As sobras ficam no almoço do dia seguinte.' : ''}</p>` : ''}
+      ${st.rows.length ? `<p class="small muted">Quanto foi gasto de cada produto (podes corrigir ou desmarcar):</p>
+      <div class="list">${st.rows.map((row, i) => `<div class="row cook-row">
+          <input type="checkbox" data-i="${i}" ${st.off.has(i) ? '' : 'checked'} aria-label="Descontar ${esc(row.item.name)}">
+          <span class="grow">${esc(row.item.name)}<br><small class="muted">em stock: ${fmtQty(row.item.qty, row.item.unit)}</small></span>
+          <input type="number" class="qty-in" data-q="${i}" step="any" min="0" value="${row.used}" inputmode="decimal" aria-label="Quantidade gasta">
+          <span class="unit small">${esc(unitLabel(row.item.unit || 'un'))}</span></div>`).join('')}</div>`
+        : `<p class="small muted">${r ? 'Nenhum ingrediente desta receita está registado no stock.' : 'Refeição sem receita: não há nada a descontar.'}</p>`}
       <button type="button" class="btn block" data-act="ok">Confirmar</button>`,
+    onChange(el, s) {
+      if (el.name === 'servings' || el.name === 'leftovers') {
+        st[el.name] = Math.max(el.name === 'servings' ? 1 : 0, Math.round(Number(el.value) || 0));
+        calc();
+        s.refresh();
+      } else if (el.dataset.i != null) {
+        const i = Number(el.dataset.i);
+        if (el.checked) st.off.delete(i); else st.off.add(i);
+      }
+    },
+    onInput(el) {
+      if (el.dataset.q != null) st.rows[Number(el.dataset.q)].used = Math.max(0, Number(String(el.value).replace(',', '.')) || 0);
+    },
     onClick(act, el, e, s) {
       if (act !== 'ok') return;
-      const chosen = rows.filter((_, i) => s.body.querySelector(`[name=d${i}]`)?.checked);
-      L.applyCook(p, chosen);
+      const chosen = st.rows.filter((_, i) => !st.off.has(i) && st.rows[i].used > 0);
+      L.applyCook(p, chosen, { servings: st.servings, leftovers: st.leftovers });
       toast(chosen.length ? `Feito! Stock atualizado (${chosen.length})` : 'Marcado como feito');
       s.close();
       done?.();
