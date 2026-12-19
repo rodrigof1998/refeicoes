@@ -1,5 +1,5 @@
 // Service worker: guarda a app para funcionar offline. Muda VERSION a cada nova versão publicada.
-const VERSION = '1.1.0';
+const VERSION = '1.1.1';
 const CACHE = `refeicoes-${VERSION}`;
 const ASSETS = [
   './', 'index.html', 'manifest.webmanifest', 'css/app.css',
