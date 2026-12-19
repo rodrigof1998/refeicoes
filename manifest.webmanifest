@@ -1,0 +1,16 @@
+{
+  "name": "Refeições — gestão da casa",
+  "short_name": "Refeições",
+  "description": "Plano de refeições, stock da mercearia e lista de compras.",
+  "lang": "pt-PT",
+  "start_url": "./#/hoje",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#f2f2f7",
+  "theme_color": "#2e7d4f",
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}
